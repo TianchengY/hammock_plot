@@ -267,7 +267,7 @@ ax = hammock.plot(
 | |              `height` |  `float`  | Height of the plot in inches. Default is 10. |
 | |              `width` |  `float`  |  Width of the plot in inches. Default is 15. Caution: Width too narrow may distort the plot. |
 | Other options |              `shape` |  `str`  | Shape of the boxes. "rectangle" or "parallelogram". Default is "rectangle". |
-| |              `same_scale` |  `List[str]`  | List of variables that have the same scale. Default is `None`. |
+| |              `same_scale` |  `List[str]`  | List of variables that have the same scale. Default is `None`. When two neighbouring variables are both in `same_scale`, connectors joining the same value on both sides (e.g. 4 → 4) are drawn horizontal if there is room. |
 | |              `min_bar_height_unibar` | `float` | Minimal drawn height of a unibar. Bars representing only a tiny fraction of the data may be so narrow that they are invisible in a plot; this sets an absolute floor on their thickness. With `hi_box="stacked"`, each colour segment within a unibar is also kept at least this tall (by trading height with the larger segments, so the bar height and layout are unchanged), keeping a colour visible even when it is a tiny share of the bar. The default value tries to ensure this does not happen. Default is 0.15 (0.15% of the entire plot height).
 | |              `min_bar_height_connectors` | `float` | Minimal drawn thickness of a connector (independent of `connector_fraction`). Like `min_bar_height_unibar` but for the connectors between unibars. Default is 0.12 (0.12% of the entire plot height).
 | |              `display_figure` |  `bool`  | Whether or not to display the figure. This can be useful if you just want to save the plots. Default is `True`. |

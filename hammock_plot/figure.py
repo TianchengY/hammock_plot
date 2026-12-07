@@ -67,6 +67,7 @@ class Figure:
 
         self.var_list = var_list
         self.value_order = value_order
+        self.same_scale = set(same_scale or [])
         self.missing = missing
         self.missing_placeholder = missing_placeholder
         self.label = label
@@ -514,6 +515,13 @@ class Figure:
                     current_y += height / self.connector_fraction # distribute according to the rv height.
                 incoming[rv] = new_conns
 
+            # --- Make same-value connectors horizontal where there is room ---
+            shift_l, shift_r = self._align_same_value_connectors(left_uni, right_uni, pairs, outgoing, incoming)
+            for lv, s in shift_l.items():
+                outgoing[lv] = [(r, w, h, c_y + s) for r, w, h, c_y in outgoing[lv]]
+            for rv, s in shift_r.items():
+                incoming[rv] = [(l, w, h, c_y + s) for l, w, h, c_y in incoming[rv]]
+
             # --- Draw connections ---
             left_center_pts, right_center_pts, heights, weights = [], [], [], []
 
@@ -566,3 +574,88 @@ class Figure:
                 )
 
         return ax
+    def _align_same_value_connectors(self, left_uni, right_uni, pairs, outgoing, incoming):
+        """
+            Between two neighbouring same_scale unibars, a value sits at the same height on
+            both axes, but its connector stacks differ in size, so the v -> v connector
+            usually slants. Slide the whole stack of value v (left outgoing and/or right
+            incoming, by default half each) so that v -> v is horizontal. Thickness and
+            stacking order are untouched; only the stack's position moves.
+
+            A shift is accepted only if (1) the horizontal connector still points into
+            the value's bar on both sides, and (2) the moved stack does not overlap a
+            neighbouring value's stack more than before and stays inside the axes;
+            otherwise the stack keeps its default position.
+
+            Returns ({lv: shift} for the left side, {rv: shift} for the right side).
+        """
+        shift_l, shift_r = {}, {}
+        if left_uni.name not in self.same_scale or right_uni.name not in self.same_scale:
+            return shift_l, shift_r
+
+        l_centre = left_uni.display_type in Defaults.CENTER_ATTACH_DISPLAYS
+        r_centre = right_uni.display_type in Defaults.CENTER_ATTACH_DISPLAYS
+        if l_centre and r_centre:  # both ends attach at vert_centre: already horizontal
+            return shift_l, shift_r
+
+        eps = 1e-9
+        y_max = self.scale * self.height
+        shifts_by_id = {id(left_uni): {}, id(right_uni): {}}
+
+        def extent(val, shift):
+            half = val.occurrences * self.bar_unit / 2.0
+            return val.vert_centre - half + shift, val.vert_centre + half + shift
+
+        def fits(uni, val, s):
+            shifts = shifts_by_id[id(uni)]
+            lo0, hi0 = extent(val, 0.0)
+            lo, hi = lo0 + s, hi0 + s
+            if lo < min(0.0, lo0) - eps or hi > max(y_max, hi0) + eps:
+                return False
+            for other in uni.values:
+                if other is val or other.occurrences <= 0:
+                    continue
+                olo, ohi = extent(other, shifts.get(other.id, 0.0))
+                before = max(0.0, min(hi0, ohi) - max(lo0, olo))
+                after = max(0.0, min(hi, ohi) - max(lo, olo))
+                if after > before + eps:
+                    return False
+            return True
+
+        for (lv, rv) in pairs:
+            if lv != rv:
+                continue
+            lv_obj = left_uni.get_value_by_id(str(lv))
+            rv_obj = right_uni.get_value_by_id(str(rv))
+            if lv_obj is None or rv_obj is None or abs(lv_obj.vert_centre - rv_obj.vert_centre) > eps:
+                continue
+
+            yl = lv_obj.vert_centre if l_centre else next((c for r, _, _, c in outgoing[lv] if r == rv), None)
+            yr = rv_obj.vert_centre if r_centre else next((c for l, _, _, c in incoming[rv] if l == lv), None)
+            if yl is None or yr is None:
+                continue
+            d = yr - yl
+            if abs(d) < eps:
+                continue
+
+            # Prefer splitting the move between both ends; fall back to moving one end only.
+            for sl, sr in ((d / 2.0, -d / 2.0), (d, 0.0), (0.0, -d)):
+                if (l_centre and sl) or (r_centre and sr):
+                    continue
+                # The horizontal connector must still point into the value's bar on
+                # both sides, otherwise it reads as belonging to a different value.
+                y_new = yl + sl
+                if not l_centre and not (extent(lv_obj, 0.0)[0] - eps <= y_new <= extent(lv_obj, 0.0)[1] + eps):
+                    continue
+                if not r_centre and not (extent(rv_obj, 0.0)[0] - eps <= y_new <= extent(rv_obj, 0.0)[1] + eps):
+                    continue
+                if (not sl or fits(left_uni, lv_obj, sl)) and (not sr or fits(right_uni, rv_obj, sr)):
+                    if sl:
+                        shift_l[lv] = sl
+                        shifts_by_id[id(left_uni)][lv_obj.id] = sl
+                    if sr:
+                        shift_r[rv] = sr
+                        shifts_by_id[id(right_uni)][rv_obj.id] = sr
+                    break
+
+        return shift_l, shift_r
